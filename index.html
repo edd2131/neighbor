@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Neighbor Estate - Fast Ending</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #87CEEB; font-family: 'Arial Black', sans-serif; }
+        #crosshair { position: absolute; top: 50%; left: 50%; width: 10px; height: 10px; border: 2px solid #ff0000; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 5; }
+        #ui { position: absolute; top: 20px; left: 20px; color: #fff; text-shadow: 2px 2px #000; pointer-events: none; z-index: 10; }
+        #inventory { position: absolute; bottom: 20px; right: 20px; color: #fff; font-size: 18px; background: rgba(0,0,0,0.5); padding: 10px; border-radius: 5px; z-index: 10; }
+        #ending-screen { display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #000; color: #f00; z-index: 1000; align-items: center; justify-content: center; text-align: center; flex-direction: column; }
+        #ending-text { font-size: 60px; font-weight: bold; text-transform: uppercase; letter-spacing: 5px; }
+    </style>
+</head>
+<body>
+
+    <div id="ending-screen">
+        <div id="ending-text">BULLY IS DROPPING TRUST</div>
+    </div>
+
+    <div id="crosshair"></div>
+    <div id="ui">
+        <h1 style="margin:0; color: #FFD700;">NEIGHBOR'S MANSION</h1>
+        <p id="status">Status: Safe (Outside)</p>
+    </div>
+    <div id="inventory">ITEMS: None</div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87CEEB);
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new PointerLockControls(camera, document.body);
+        document.addEventListener('click', () => { if(!isGameOver) controls.lock(); });
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+        const sun = new THREE.DirectionalLight(0xffffff, 0.5);
+        sun.position.set(5, 10, 7.5);
+        scene.add(sun);
+        
+        let velocity = new THREE.Vector3();
+        let neighborVelY = 0;
+        let canJump = false, isGameOver = false, hasKey = false, isHidden = false;
+        let lastSafePos = new THREE.Vector3();
+        let colliders = [], interactables = [], roomCenters = [], keyMesh = null;
+        const houseGroup = new THREE.Group();
+        scene.add(houseGroup);
+
+        const neighbor = new THREE.Mesh(
+            new THREE.BoxGeometry(1.5, 3.5, 1.5),
+            new THREE.MeshStandardMaterial({ color: 0x800000 })
+        );
+        scene.add(neighbor);
+
+        function createWall(w, h, d, x, y, z, color = 0xF5F5DC, type = "") {
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color }));
+            mesh.position.set(x, y, z);
+            houseGroup.add(mesh);
+            colliders.push(mesh);
+            if(type) {
+                mesh.userData.type = type;
+                interactables.push(mesh);
+            }
+            return mesh;
+        }
+
+        function handleEntityPhysics(entity, velVector, height, delta) {
+            velVector.y -= 25 * delta;
+            entity.position.y += velVector.y * delta;
+            const ray = new THREE.Raycaster(entity.position, new THREE.Vector3(0, -1, 0), 0, 5);
+            const hits = ray.intersectObjects(colliders);
+            let grounded = false;
+            if (hits.length > 0) {
+                const groundY = hits[0].point.y + height;
+                if (entity.position.y < groundY + 0.5) {
+                    entity.position.y = groundY;
+                    velVector.y = 0;
+                    grounded = true;
+                }
+            } else if (entity.position.y < height) {
+                entity.position.y = height;
+                velVector.y = 0;
+                grounded = true;
+            }
+            return grounded;
+        }
+
+        function initLevel() {
+            houseGroup.clear(); colliders = []; interactables = []; roomCenters = [];
+            hasKey = false; isGameOver = false; isHidden = false;
+            camera.position.set(0, 2.5, 110);
+            neighbor.position.set(0, 1.75, 0);
+
+            createWall(2000, 0.1, 2000, 0, 0, 0, 0x2E8B57); 
+            createWall(60, 20, 1, 0, 10, -30); 
+            createWall(1, 20, 60, -30, 10, 0); 
+            createWall(1, 20, 60, 30, 10, 0); 
+            createWall(25, 20, 1, -17.5, 10, 30); 
+            createWall(25, 20, 1, 17.5, 10, 30); 
+            createWall(10, 7, 1, 0, 16.5, 30); 
+            createWall(50, 0.5, 60, -5, 8, 0, 0xaaaaaa); 
+
+            for(let i = 0; i < 20; i++) {
+                createWall(8, 0.6, 2, 25, i * 0.4, 25 - (i * 1.5), 0x555555);
+            }
+
+            createWall(3.5, 6, 3, -20, 3, 10, 0x3d2b1f);
+            createWall(2.5, 5.5, 0.2, -20, 3, 11.5, 0x5d3b2f, "closet");
+
+            const keyGroup = new THREE.Group();
+            const ring = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.1, 8, 16), new THREE.MeshStandardMaterial({color: 0xFFD700}));
+            const bit = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.6, 0.1), new THREE.MeshStandardMaterial({color: 0xFFD700}));
+            bit.position.y = -0.5;
+            keyGroup.add(ring, bit);
+            keyGroup.position.set(15, 9.5, -15);
+            keyGroup.userData.type = "key";
+            houseGroup.add(keyGroup);
+            interactables.push(keyGroup);
+            keyMesh = keyGroup;
+
+            createWall(4, 6, 0.5, -15, 3, -29.2, 0x4B0082, "basement");
+            roomCenters = [{x: -15, z: -15, y: 0}, {x: 10, z: -15, y: 0}, {x: -15, z: 15, y: 8}, {x: 15, z: -15, y: 8}];
+        }
+
+        document.addEventListener('keydown', (e) => { 
+            if (e.code === 'KeyF' || e.code === 'KeyE') {
+                if (isHidden) { 
+                    isHidden = false; 
+                    camera.position.copy(lastSafePos); 
+                    return; 
+                }
+                const ray = new THREE.Raycaster();
+                ray.setFromCamera(new THREE.Vector2(), camera);
+                const hits = ray.intersectObjects(interactables, true);
+                if (hits.length > 0 && hits[0].distance < 6) {
+                    let obj = hits[0].object;
+                    while(obj.parent && !obj.userData.type) obj = obj.parent;
+                    if (obj.userData.type === "key") { hasKey = true; obj.visible = false; document.getElementById('inventory').innerText = "ITEMS: Gold Key"; }
+                    if (obj.userData.type === "closet") { 
+                        isHidden = true; lastSafePos.copy(camera.position); 
+                        camera.position.set(obj.position.x, obj.position.y, obj.position.z - 0.5); 
+                    }
+                    if (obj.userData.type === "basement" && hasKey) { 
+                        isGameOver = true; 
+                        controls.unlock();
+                        document.getElementById('ending-screen').style.display = 'flex';
+                        // Exactly 2 second delay then close
+                        setTimeout(() => { 
+                            window.location.replace("about:blank");
+                            window.close(); 
+                        }, 2000);
+                    }
+                }
+            }
+        });
+
+        const keys = {};
+        document.addEventListener('keydown', (e) => keys[e.code] = true);
+        document.addEventListener('keyup', (e) => keys[e.code] = false);
+
+        let lastTime = performance.now();
+        let targetPos = new THREE.Vector3();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if(isGameOver) return;
+            const time = performance.now();
+            const delta = (time - lastTime) / 1000;
+
+            if (keyMesh && !hasKey) keyMesh.rotation.y += delta * 2;
+
+            if (controls.isLocked) {
+                if (!isHidden) {
+                    canJump = handleEntityPhysics(camera, velocity, 2.5, delta);
+                    let speed = keys['ShiftLeft'] ? 0.3 : 0.15; 
+                    if (keys['KeyW']) controls.moveForward(speed);
+                    if (keys['KeyS']) controls.moveForward(-speed);
+                    if (keys['KeyA']) controls.moveRight(-speed);
+                    if (keys['KeyD']) controls.moveRight(speed);
+                    if (keys['Space'] && canJump) velocity.y = 10;
+                }
+
+                handleEntityPhysics(neighbor, new THREE.Vector3(0, neighborVelY, 0), 1.75, delta);
+
+                const dist = neighbor.position.distanceTo(camera.position);
+                const isInside = camera.position.z < 30;
+
+                if (isInside && dist < 25 && !isHidden) {
+                    document.getElementById('status').innerText = "Status: CHASED";
+                    const moveDir = new THREE.Vector3().subVectors(camera.position, neighbor.position);
+                    moveDir.y = 0;
+                    // Double speed chase
+                    neighbor.position.add(moveDir.normalize().multiplyScalar(0.3));
+                    if (dist < 2.5) initLevel();
+                } else if (!isHidden) {
+                    document.getElementById('status').innerText = isInside ? "Status: Inside" : "Status: Safe (Outside)";
+                    if (neighbor.position.distanceTo(targetPos) < 2 || targetPos.length() === 0) {
+                        const r = roomCenters[Math.floor(Math.random() * roomCenters.length)];
+                        targetPos.set(r.x, r.y + 1.75, r.z);
+                    }
+                    const pDir = new THREE.Vector3().subVectors(targetPos, neighbor.position);
+                    pDir.y = 0;
+                    neighbor.position.add(pDir.normalize().multiplyScalar(0.12));
+                }
+                if (neighbor.position.z > 29) neighbor.position.z = 29;
+            }
+            lastTime = time;
+            renderer.render(scene, camera);
+        }
+        initLevel();
+        animate();
+    </script>
+</body>
+</html>
